@@ -1,0 +1,47 @@
+name: Compilar FCompresor
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Buscar el proyecto (CMakeLists.txt)
+        shell: pwsh
+        run: |
+          Get-ChildItem -Recurse -File | Where-Object { $_.FullName -notmatch '\\\.git\\' } | ForEach-Object { $_.FullName }
+          $cm = Get-ChildItem -Recurse -Filter CMakeLists.txt | Sort-Object { $_.FullName.Length } | Select-Object -First 1
+          if (-not $cm) { Write-Error "No se encontro CMakeLists.txt en el repositorio. Subi los archivos del proyecto."; exit 1 }
+          Write-Host "Proyecto en: $($cm.DirectoryName)"
+          "PROJ=$($cm.DirectoryName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          foreach ($f in 'assets/ui.png','assets/fullaire.mp3','src/Plugin.cpp','src/Editor.h','src/CompressorEngine.h') {
+            if (-not (Test-Path (Join-Path $cm.DirectoryName $f))) { Write-Error "Falta el archivo: $f"; exit 1 }
+          }
+
+      - name: Configurar (CMake + JUCE)
+        run: cmake -S "$env:PROJ" -B build -A x64
+
+      - name: Compilar
+        run: cmake --build build --config Release --parallel
+
+      - name: Guardar VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: FCompresor-VST3
+          path: build/FCompresor_artefacts/Release/VST3/
+          if-no-files-found: error
+
+      - name: Guardar Standalone
+        uses: actions/upload-artifact@v4
+        with:
+          name: FCompresor-Standalone
+          path: build/FCompresor_artefacts/Release/Standalone/
+          if-no-files-found: warn
